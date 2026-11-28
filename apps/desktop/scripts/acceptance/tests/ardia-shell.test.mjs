@@ -334,6 +334,36 @@ describe("shell probes against renderers that never finish setup", () => {
       await mock.close();
     }
   });
+
+  it("drops a session when a deadline-capped setup timeout fires just before Date.now reaches the deadline", async () => {
+    const realNow = Date.now;
+    const base = realNow();
+    const deadline = base + 80;
+    let freezeBeforeDeadline = false;
+    const mock = await startMockCdp({
+      targets: [{ id: "shell-1", type: "page", url: "chrome://ardia/index.html" }],
+      handlers: {
+        "Runtime.enable": () => {
+          freezeBeforeDeadline = true;
+          return mock.NO_REPLY;
+        },
+        "Log.enable": () => ({}),
+      },
+    });
+    const app = new ArdiaApp({ child: new EventEmitter(), scratch: tmpdir(), logPath: "/dev/null", label: "setup-skew" });
+    app.port = mock.port;
+    Date.now = () => (freezeBeforeDeadline ? deadline - 2 : base);
+    try {
+      const [target] = await app.targets();
+      await assert.rejects(app.connect(target, { deadline }), /Runtime\.enable timed out/);
+      assert.equal(app.connections.size, 0);
+      assert.equal(mock.received.filter((m) => m.method === "Log.enable").length, 0);
+    } finally {
+      Date.now = realNow;
+      for (const session of app.connections.values()) await session.close().catch(() => {});
+      await mock.close();
+    }
+  });
 });
 
 describe("shell probes against slow or dropped renderers", () => {
