@@ -86,17 +86,11 @@ extension WebKitHub {
     }
   }
 
-  static func carryKey(_ cookie: HTTPCookie) -> String {
-    "\(cookie.name)\u{1}\(cookie.domain.lowercased())\u{1}\(cookie.path.isEmpty ? "/" : cookie.path)"
-  }
-
   func exportCookies(profile: String, urls: [URL], keys: Set<String>? = nil, completion: @escaping (Int) -> Void) {
     guard !WebKitStores.isPrivate(profile) else { return completion(0) }
     let stamp = ArdiaConsentStamp.begin()
     cookies(profile: profile, urls: urls) { all in
-      let unpartitioned = all.filter { !WebKitSiteData.partitioned($0) }
-      let found = keys.map { keys in unpartitioned.filter { keys.contains(Self.carryKey($0)) } } ?? unpartitioned
-      let wire: [[String: Any]] = found.prefix(500).map { cookie in
+      let wire: [[String: Any]] = WebKitCookieCarry.exported(all, keys: keys).prefix(500).map { cookie in
         var entry: [String: Any] = [
           "name": cookie.name, "value": cookie.value, "domain": cookie.domain, "path": cookie.path,
           "secure": cookie.isSecure, "httpOnly": cookie.isHTTPOnly, "sameSite": Self.sameSite(cookie)?.lowercased() ?? "unspecified",

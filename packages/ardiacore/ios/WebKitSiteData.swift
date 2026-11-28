@@ -48,16 +48,6 @@ final class WebKitSiteData: NSObject, WKHTTPCookieStoreObserver {
     return !bare.isEmpty && domains.contains { bare == $0 || bare.hasSuffix("." + $0) }
   }
 
-  private static let plainCookieKeys: Set<String> = [
-    HTTPCookiePropertyKey.name, .value, .domain, .path, .expires, .secure, .version, .port, .discard, .comment, .commentURL, .originURL, .maximumAge,
-    .sameSitePolicy, HTTPCookiePropertyKey("HttpOnly"), HTTPCookiePropertyKey("Created"),
-  ].reduce(into: []) { $0.insert($1.rawValue) }
-
-  static func partitioned(_ cookie: HTTPCookie) -> Bool {
-    guard let keys = cookie.properties?.keys else { return false }
-    return keys.contains { !plainCookieKeys.contains($0.rawValue) && $0.rawValue.range(of: "partition", options: [.caseInsensitive, .literal]) != nil }
-  }
-
   static func engineEntry(_ cookie: HTTPCookie) -> [String: Any] {
     var entry: [String: Any] = [
       "name": cookie.name, "value": cookie.value, "domain": cookie.domain, "path": cookie.path,
@@ -81,7 +71,7 @@ final class WebKitSiteData: NSObject, WKHTTPCookieStoreObserver {
     watch(profile: profile)
     let wanted = domains.map { $0.lowercased() }.filter { !$0.isEmpty }
     store.httpCookieStore.getAllCookies { [storage] all in
-      let cookies = all.lazy.filter { Self.covered($0.domain, by: wanted) && !Self.partitioned($0) }.prefix(Self.maxCookies).map(Self.engineEntry)
+      let cookies = all.lazy.filter { Self.covered($0.domain, by: wanted) && !WebKitCookieCarry.partitioned($0) }.prefix(Self.maxCookies).map(Self.engineEntry)
       storage.read(profile: profile, store: store, origins: origins) { items in
         completion(["cookies": Array(cookies), "storage": items])
       }
@@ -97,7 +87,7 @@ final class WebKitSiteData: NSObject, WKHTTPCookieStoreObserver {
     group.enter()
     cookieStore.getAllCookies { all in
       let doomed = all.filter { cookie in
-        !Self.partitioned(cookie) && remove.contains { ($0["name"] as? String) == cookie.name && ($0["domain"] as? String)?.lowercased() == cookie.domain.lowercased() && (($0["path"] as? String) ?? "/") == cookie.path }
+        !WebKitCookieCarry.partitioned(cookie) && remove.contains { ($0["name"] as? String) == cookie.name && ($0["domain"] as? String)?.lowercased() == cookie.domain.lowercased() && (($0["path"] as? String) ?? "/") == cookie.path }
       }
       removed = doomed.count
       for cookie in doomed {
@@ -162,7 +152,7 @@ final class WebKitSiteData: NSObject, WKHTTPCookieStoreObserver {
 
   private static func fingerprints(_ cookies: [HTTPCookie]) -> [String: Int] {
     var byDomain: [String: Hasher] = [:]
-    for cookie in cookies.sorted(by: { ($0.domain, $0.name, $0.path) < ($1.domain, $1.name, $1.path) }) where !partitioned(cookie) {
+    for cookie in cookies.sorted(by: { ($0.domain, $0.name, $0.path) < ($1.domain, $1.name, $1.path) }) where !WebKitCookieCarry.partitioned(cookie) {
       let domain = cookie.domain.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
       var hasher = byDomain[domain] ?? Hasher()
       hasher.combine(cookie.name)
