@@ -221,14 +221,17 @@ fn write_versioned_serializable<T: Serialize>(
     version: u64,
     body: &T,
 ) -> Result<Option<usize>, PersistError> {
-    match check_versioned(dir, name, field, version) {
-        VersionCheck::Newer => return Ok(None),
-        VersionCheck::Unusable => {
-            dir.keep_newest_aside(name, crate::store::now_ms())?;
-        }
-        VersionCheck::Missing | VersionCheck::Usable => {}
+    let existing = check_versioned(dir, name, field, version);
+    if matches!(existing, VersionCheck::Newer) {
+        return Ok(None);
     }
     let bytes = serde_json::to_vec(body).map_err(std::io::Error::other)?;
+    if matches!(name, DOWNLOADS | BOOKMARKS_CACHE) && bytes.len() > limits_of(name).max_bytes {
+        return Ok(None);
+    }
+    if matches!(existing, VersionCheck::Unusable) {
+        dir.keep_newest_aside(name, crate::store::now_ms())?;
+    }
     dir.write_atomic(name, &bytes)?;
     Ok(Some(bytes.len()))
 }
